@@ -1,0 +1,22 @@
+import 'reflect-metadata';
+import { resolve } from 'node:path';
+import { config } from 'dotenv';
+import { DataSource } from 'typeorm';
+import { apiEnvSchema } from '@workroom/validation';
+import { SystemMetadata1700000000000 } from './migrations/1700000000000-SystemMetadata';
+
+config({ path: resolve(__dirname, '../../../../.env') });
+const env = apiEnvSchema.parse(process.env);
+
+export default new DataSource({
+  type: 'postgres',
+  host: env.DATABASE_HOST,
+  port: env.DATABASE_PORT,
+  username: env.DATABASE_USER,
+  password: env.DATABASE_PASSWORD,
+  database: env.DATABASE_NAME,
+  ssl: env.DATABASE_SSL ? { rejectUnauthorized: true } : false,
+  entities: [],
+  migrations: [SystemMetadata1700000000000],
+  synchronize: false
+});

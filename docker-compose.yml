@@ -1,0 +1,37 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: workroom-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DATABASE_USER:-workroom}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-workroom_dev_password}
+      POSTGRES_DB: ${DATABASE_NAME:-workroom}
+    ports:
+      - "${DATABASE_PORT:-5432}:5432"
+    volumes:
+      - workroom-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-workroom} -d ${DATABASE_NAME:-workroom}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: workroom-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - workroom-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  workroom-postgres-data:
+  workroom-redis-data:

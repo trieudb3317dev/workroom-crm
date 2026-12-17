@@ -1,0 +1,30 @@
+{
+  "name": "crm-workroom",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "engines": { "node": ">=22.0.0", "pnpm": ">=10.0.0" },
+  "scripts": {
+    "dev": "turbo dev",
+    "dev:web": "pnpm --filter @workroom/web dev",
+    "dev:api": "pnpm --filter @workroom/api start:dev",
+    "dev:worker": "pnpm --filter @workroom/worker dev",
+    "build": "turbo build",
+    "lint": "turbo lint",
+    "typecheck": "turbo typecheck",
+    "test": "turbo test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:up": "docker compose up -d postgres redis",
+    "db:down": "docker compose down",
+    "db:logs": "docker compose logs -f postgres redis",
+    "db:migrate": "pnpm --filter @workroom/api migration:run",
+    "db:revert": "pnpm --filter @workroom/api migration:revert",
+    "db:generate": "pnpm --filter @workroom/api migration:generate"
+  },
+  "devDependencies": {
+    "prettier": "^3.6.2",
+    "turbo": "^2.11.14",
+    "typescript": "^5.9.3"
+  }
+}
