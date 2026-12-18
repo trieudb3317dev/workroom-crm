@@ -10,9 +10,9 @@
     "lint": "echo No lint configured",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "jest --runInBand",
-    "migration:run": "typeorm-ts-node-commonjs -d src/database/data-source.ts migration:run",
-    "migration:revert": "typeorm-ts-node-commonjs -d src/database/data-source.ts migration:revert",
-    "migration:generate": "typeorm-ts-node-commonjs -d src/database/data-source.ts migration:generate"
+    "migration:run": "pnpm --filter @workroom/validation build && typeorm-ts-node-commonjs -d src/database/data-source.ts migration:run",
+    "migration:revert": "pnpm --filter @workroom/validation build && typeorm-ts-node-commonjs -d src/database/data-source.ts migration:revert",
+    "migration:generate": "pnpm --filter @workroom/validation build && typeorm-ts-node-commonjs -d src/database/data-source.ts migration:generate"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",
@@ -30,7 +30,11 @@
     "rxjs": "^7.8.2",
     "typeorm": "^0.3.31",
     "zod": "^4.1.12",
-    "dotenv": "^16.6.1"
+    "dotenv": "^16.6.1",
+    "@nestjs/jwt": "^11.0.1",
+    "@nestjs/typeorm": "^11.0.0",
+    "bcrypt": "^6.0.0",
+    "cookie-parser": "^1.4.7"
   },
   "devDependencies": {
     "@nestjs/cli": "^11.0.10",
@@ -43,7 +47,10 @@
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
     "typeorm-ts-node-commonjs": "^0.3.20",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "@types/bcrypt": "^5.0.2",
+    "@types/express": "^5.0.3",
+    "@types/cookie-parser": "^1.4.9"
   },
   "jest": {
     "moduleFileExtensions": [
