@@ -144,11 +144,11 @@ Never use TypeORM `synchronize: true` outside disposable experiments. This repos
 - Do not trust organization IDs supplied by the browser. Resolve them from authenticated membership context.
 - AI tools must call application services and enforce the same authorization rules as human users.
 
-## Phase 2 scope
+## Phases 2–6 scope
 
 This phase establishes the runnable monorepo, application shell, API bootstrap, infrastructure, migration pipeline, validation, health checks, Swagger, logging and tests.
 
-Authentication, organization membership, RBAC, CRM, sales, project management and production AI execution are intentionally separate implementation phases. The initial shell uses illustrative UI content, not persisted business records.
+Phase 2 establishes the foundation. Phases 3–6 add identity and organization membership, a baseline RBAC model, tenant-scoped CRM and sales resources, project/task/milestone resources, and collaboration resources. The dashboard still contains illustrative summary metrics. A generic authenticated resource browser is available at `/workspace/:resource` for CRM, sales, delivery and collaboration records.
 
 ## Troubleshooting on Windows
 
@@ -201,3 +201,63 @@ docker compose down -v
 ## License
 
 Proprietary project. Add the applicable license and ownership details before external distribution.
+
+
+## Phase 3–6 API quick start
+
+After applying migrations, register an account:
+
+```powershell
+$body = @{
+  email = "owner@example.com"
+  password = "ChangeThisPassword123"
+  fullName = "Alex Morgan"
+  organizationName = "Northstar Agency"
+} | ConvertTo-Json
+
+Invoke-RestMethod -Method Post -Uri "http://localhost:4000/api/v1/auth/register" -ContentType "application/json" -Body $body -SessionVariable workroomSession
+```
+
+The refresh token is set as an HttpOnly cookie. The response includes an access token. Use it as a bearer token for protected endpoints:
+
+```powershell
+$token = "<accessToken from response>"
+$headers = @{ Authorization = "Bearer $token" }
+
+Invoke-RestMethod -Uri "http://localhost:4000/api/v1/auth/organizations" -Headers $headers
+```
+
+Create a contact:
+
+```powershell
+$contact = @{ title = "Jordan Lee"; description = "jordan@example.com"; attributes = @{ company = "Bright Labs"; phone = "+1 555 0100" } } | ConvertTo-Json -Depth 5
+Invoke-RestMethod -Method Post -Uri "http://localhost:4000/api/v1/work/contacts" -Headers $headers -ContentType "application/json" -Body $contact
+```
+
+Create a project and task:
+
+```powershell
+$project = @{ title = "Website redesign"; status = "active" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "http://localhost:4000/api/v1/work/projects" -Headers $headers -ContentType "application/json" -Body $project
+
+$task = @{ title = "Prepare discovery workshop"; status = "todo"; dueAt = "2026-12-22T09:00:00Z" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "http://localhost:4000/api/v1/work/tasks" -Headers $headers -ContentType "application/json" -Body $task
+```
+
+Available resource slugs:
+`contacts`, `companies`, `leads`, `deals`, `pipelines`, `sales-activities`, `projects`, `tasks`, `milestones`, `comments`, `messages`, `notifications`, `activity-events`.
+
+Authentication endpoints:
+- `POST /auth/register`
+- `POST /auth/login`
+- `POST /auth/refresh` (refresh cookie)
+- `POST /auth/logout`
+- `GET /auth/organizations`
+- `POST /auth/switch-organization`
+
+Organization endpoints:
+- `GET /organizations/:organizationId/members`
+- `POST /organizations/:organizationId/invitations`
+- `POST /organizations/invitations/accept` (authenticated; invitation email must match)
+
+See `docs/product/phase-3-6-implementation.md` for boundaries and remaining production hardening.

@@ -16,7 +16,10 @@ export const apiEnvSchema = z.object({
   REDIS_PORT: z.coerce.number().int().positive().default(6379),
   REDIS_PASSWORD: z.string().optional().default(''),
   CORS_ORIGINS: z.string().default('http://localhost:3000'),
-  LOG_LEVEL: z.enum(['error', 'warn', 'log', 'debug', 'verbose']).default('debug')
+  LOG_LEVEL: z.enum(['error', 'warn', 'log', 'debug', 'verbose']).default('debug'),
+  JWT_ACCESS_SECRET: z.string().min(32).default('local-development-access-secret-change-me-32'),
+  JWT_ACCESS_TTL: z.string().default('15m'),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30)
 });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;

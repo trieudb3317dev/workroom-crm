@@ -5,6 +5,9 @@ import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './modules/health/health.module';
 import { LoggerModule } from './common/logger/logger.module';
 import { RedisModule } from './redis/redis.module';
+import { AuthModule } from './modules/auth/auth.module';
+import { OrganizationsModule } from './modules/organizations/organizations.module';
+import { WorkModule } from './modules/work/work.module';
 
 @Module({
   imports: [
@@ -16,6 +19,9 @@ import { RedisModule } from './redis/redis.module';
     LoggerModule,
     DatabaseModule,
     RedisModule,
+    AuthModule,
+    OrganizationsModule,
+    WorkModule,
     HealthModule
   ]
 })
