@@ -1,6 +1,6 @@
 import { Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
 import Redis from 'ioredis';
-import { REDIS_CLIENT } from './redis.module';
+import { REDIS_CLIENT } from './redis.constant';
 
 @Injectable()
 export class RedisService implements OnModuleDestroy {
@@ -16,6 +16,8 @@ export class RedisService implements OnModuleDestroy {
   }
 
   async onModuleDestroy() {
-    if (this.client.status !== 'end') await this.client.quit().catch(() => undefined);
+    if (this.client.status !== 'end') {
+      await this.client.quit().catch(() => this.client.disconnect());
+    }
   }
 }

@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "dev": "nest start --watch",
     "build": "nest build",
     "start": "node dist/main.js",
     "start:dev": "nest start --watch",
@@ -10,9 +11,11 @@
     "lint": "echo No lint configured",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "jest --runInBand",
-    "migration:run": "pnpm --filter @workroom/validation build && typeorm-ts-node-commonjs -d src/database/data-source.ts migration:run",
-    "migration:revert": "pnpm --filter @workroom/validation build && typeorm-ts-node-commonjs -d src/database/data-source.ts migration:revert",
-    "migration:generate": "pnpm --filter @workroom/validation build && typeorm-ts-node-commonjs -d src/database/data-source.ts migration:generate"
+    "typeorm": "npm run build && npx typeorm -d dist/database/data-source.js",
+    "migration:generate": "npm run typeorm -- migration:generate",
+    "migration:run": "npm run typeorm -- migration:run",
+    "migration:revert": "npm run typeorm -- migration:revert",
+    "db:drop": "npm run typeorm schema:drop"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",

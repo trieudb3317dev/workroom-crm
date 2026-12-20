@@ -27,11 +27,11 @@ export class AiService {
   }
 
   async ask(question: string, user: AuthenticatedUser) {
-    const apiKey = this.config.get<string>('OPENAI_API_KEY');
-    if (!apiKey) throw new ServiceUnavailableException('AI provider is not configured. Set OPENAI_API_KEY to enable the assistant.');
+    const apiKey = this.config.get<string>('AI_API_KEY') || this.config.get<string>('GROQ_API_KEY') || this.config.get<string>('OPENAI_API_KEY');
+    if (!apiKey) throw new ServiceUnavailableException('AI provider is not configured. Set AI_API_KEY (or GROQ_API_KEY) to enable the assistant.');
     const context = await this.workspaceContext(user);
-    const baseUrl = this.config.get<string>('AI_BASE_URL', 'https://api.openai.com/v1').replace(/\/$/, '');
-    const model = this.config.get<string>('AI_MODEL', 'gpt-4o-mini');
+    const baseUrl = this.config.get<string>('AI_BASE_URL', 'https://api.groq.com/openai/v1').replace(/\/$/, '');
+    const model = this.config.get<string>('AI_MODEL', 'openai/gpt-oss-20b');
     const response = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },

@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
+import * as entities from './entities';
+import { apiEnvSchema } from '@workroom/validation';
 
 @Module({
   imports: [
@@ -8,12 +10,9 @@ import { ConfigService } from '@nestjs/config';
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         type: 'postgres' as const,
-        host: config.getOrThrow<string>('DATABASE_HOST'),
-        port: config.get<number>('DATABASE_PORT', 5432),
-        username: config.getOrThrow<string>('DATABASE_USER'),
-        password: config.getOrThrow<string>('DATABASE_PASSWORD'),
-        database: config.getOrThrow<string>('DATABASE_NAME'),
+        url: process.env.DATABASE_URL || config.get<string>('DATABASE_URL'),
         ssl: config.get<boolean>('DATABASE_SSL', false) ? { rejectUnauthorized: true } : false,
+        entities: Object.values(entities),
         autoLoadEntities: true,
         synchronize: false,
         migrationsRun: false,
