@@ -1,182 +1,113 @@
 'use client';
 
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Activity, ArrowDownRight, ArrowUpRight, Bell, BriefcaseBusiness, CalendarDays,
-  CheckSquare, ChevronDown, CircleHelp, Command, FolderKanban, LayoutDashboard,
-  Menu, MessageSquare, Plus, Search, Settings2, Sparkles, Users, X
+  Activity, Bell, BriefcaseBusiness, Building2, CalendarDays, Check, CheckSquare,
+  ChevronDown, CircleHelp, Command, FileText, FolderKanban, LayoutDashboard,
+  LogOut, Menu, MessageSquare, Moon, Plus, Search, Sparkles, Sun,
+  Target, Users, X, Inbox, Workflow
 } from 'lucide-react';
-import { useState } from 'react';
+import { apiRequest, clearAccessToken } from '@/lib/api';
 
-const navigation = [
-  { label: 'Overview', icon: LayoutDashboard, active: true },
-  { label: 'My Tasks', icon: CheckSquare },
-  { label: 'CRM', icon: Users },
-  { label: 'Sales', icon: BriefcaseBusiness },
-  { label: 'Projects', icon: FolderKanban },
-  { label: 'Calendar', icon: CalendarDays },
-  { label: 'Messages', icon: MessageSquare }
+type RecordItem = { id: string; title: string; description?: string | null; status: string; dueAt?: string | null; createdAt?: string; attributes?: Record<string, unknown> };
+type Dataset = { contacts: RecordItem[]; companies: RecordItem[]; leads: RecordItem[]; deals: RecordItem[]; projects: RecordItem[]; tasks: RecordItem[]; notifications: RecordItem[]; activity: RecordItem[] };
+const empty: Dataset = { contacts: [], companies: [], leads: [], deals: [], projects: [], tasks: [], notifications: [], activity: [] };
+const sections = [
+  { label: 'WORKSPACE', items: [{ label: 'Overview', href: '/', icon: LayoutDashboard }, { label: 'My Inbox', href: '/workspace/notifications', icon: Inbox }, { label: 'My Tasks', href: '/workspace/tasks', icon: CheckSquare }, { label: 'Calendar', href: '/workspace/calendar', icon: CalendarDays }] },
+  { label: 'CUSTOMER RELATIONSHIPS', items: [{ label: 'Contacts', href: '/workspace/contacts', icon: Users }, { label: 'Companies', href: '/workspace/companies', icon: Building2 }, { label: 'Leads', href: '/workspace/leads', icon: Target }, { label: 'Deals', href: '/workspace/deals', icon: BriefcaseBusiness }, { label: 'Customer Support', href: '/workspace/support-tickets', icon: MessageSquare }] },
+  { label: 'DELIVERY', items: [{ label: 'Projects', href: '/workspace/projects', icon: FolderKanban }, { label: 'Milestones', href: '/workspace/milestones', icon: Check }, { label: 'Teams', href: '/workspace/teams', icon: Users }] },
+  { label: 'COLLABORATION', items: [{ label: 'Messages', href: '/workspace/messages', icon: MessageSquare }, { label: 'Documents', href: '/workspace/documents', icon: FileText }] },
+  { label: 'INTELLIGENCE', items: [{ label: 'Automations', href: '/workspace/automations', icon: Workflow }, { label: 'Analytics & audit', href: '/workspace/audit-logs', icon: Activity }, { label: 'AI Assistant', href: '/workspace/ai', icon: Sparkles }] },
 ];
-
-const activities = [
-  { title: 'Website redesign proposal', detail: 'Acme Digital · Proposal sent', time: '12 min ago', tone: 'blue' },
-  { title: 'Mobile app milestone', detail: 'Nova Studio · Milestone completed', time: '1 hour ago', tone: 'green' },
-  { title: 'New qualified lead', detail: 'Bright Labs · Assigned to you', time: '3 hours ago', tone: 'violet' }
+const createOptions = [
+  { resource: 'contacts', label: 'Contact', description: 'Add a customer or person', icon: Users },
+  { resource: 'leads', label: 'Lead', description: 'Track a new prospect', icon: Target },
+  { resource: 'deals', label: 'Deal', description: 'Create a sales opportunity', icon: BriefcaseBusiness },
+  { resource: 'projects', label: 'Project', description: 'Start a client delivery project', icon: FolderKanban },
+  { resource: 'tasks', label: 'Task', description: 'Assign an action to your team', icon: CheckSquare },
+  { resource: 'messages', label: 'Message', description: 'Start a team conversation', icon: MessageSquare },
 ];
-
-function MetricCard({ title, value, change, positive }: { title: string; value: string; change: string; positive: boolean }) {
-  return (
-    <article className="metric-card">
-      <div className="metric-top"><span>{title}</span><span className="metric-dot" /></div>
-      <div className="metric-value">{value}</div>
-      <div className={`metric-change ${positive ? 'positive' : 'negative'}`}>
-        {positive ? <ArrowUpRight size={15} /> : <ArrowDownRight size={15} />}
-        <strong>{change}</strong><span>vs. last month</span>
-      </div>
-    </article>
-  );
-}
+const money = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n);
 
 export function WorkroomShell() {
+  const pathname = usePathname();
+  const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [activeNav, setActiveNav] = useState('Overview');
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [themeReady, setThemeReady] = useState(false);
+  const [dataset, setDataset] = useState<Dataset>(empty);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [showSearch, setShowSearch] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
 
-  return (
-    <div className="app-shell">
-      {sidebarOpen && <button className="mobile-backdrop" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
-      <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
-        <div className="brand-row">
-          <div className="brand-mark"><span>W</span></div>
-          <div className="brand-copy"><strong>workroom</strong><small>AGENCY WORKSPACE</small></div>
-          <button className="icon-button mobile-close" aria-label="Close menu" onClick={() => setSidebarOpen(false)}><X size={18} /></button>
-        </div>
+  useEffect(() => {
+    const saved = window.localStorage.getItem('workroom-theme');
+    if (saved === 'dark' || saved === 'light') setTheme(saved);
+    setThemeReady(true);
+  }, []);
+  useEffect(() => { document.documentElement.dataset.theme = theme; if (themeReady) window.localStorage.setItem('workroom-theme', theme); }, [theme, themeReady]);
+  useEffect(() => {
+    let alive = true;
+    async function load() {
+      setLoading(true); setError('');
+      const resources = ['contacts', 'companies', 'leads', 'deals', 'projects', 'tasks', 'notifications', 'activity-events'] as const;
+      const results = await Promise.allSettled(resources.map((r) => apiRequest<RecordItem[]>(`/work/${r}?limit=100`)));
+      if (!alive) return;
+      const next = { ...empty };
+      results.forEach((result, i) => {
+        if (result.status === 'fulfilled') {
+          const key = resources[i] === 'activity-events' ? 'activity' : resources[i];
+          (next as unknown as Record<string, RecordItem[]>)[key] = result.value;
+        }
+      });
+      if (results.every((r) => r.status === 'rejected')) setError('Unable to load workspace data. Sign in or check your API connection.');
+      setDataset(next); setLoading(false);
+    }
+    void load(); return () => { alive = false; };
+  }, [pathname]);
 
-        <button className="workspace-switcher">
-          <div className="workspace-avatar">N</div>
-          <span><strong>Northstar Agency</strong><small>Free workspace</small></span>
-          <ChevronDown size={15} />
-        </button>
+  const activeLabel = useMemo(() => sections.flatMap(s => s.items).find(i => i.href === pathname)?.label ?? (pathname === '/' ? 'Overview' : pathname.split('/').pop()?.replaceAll('-', ' ') ?? 'Workspace'), [pathname]);
+  const metrics = [
+    { label: 'Companies', value: dataset.companies.length, note: `${dataset.contacts.length} contacts`, icon: Building2, tone: 'blue' },
+    { label: 'Open opportunities', value: dataset.deals.filter(x => !['won', 'lost', 'closed'].includes(x.status.toLowerCase())).length, note: `${dataset.leads.length} leads`, icon: BriefcaseBusiness, tone: 'violet' },
+    { label: 'Active projects', value: dataset.projects.filter(x => !['done', 'completed', 'archived'].includes(x.status.toLowerCase())).length, note: `${dataset.projects.length} total projects`, icon: FolderKanban, tone: 'green' },
+    { label: 'Open tasks', value: dataset.tasks.filter(x => !['done', 'completed', 'closed'].includes(x.status.toLowerCase())).length, note: `${dataset.tasks.filter(x => ['done', 'completed'].includes(x.status.toLowerCase())).length} completed`, icon: CheckSquare, tone: 'orange' },
+  ];
+  const pipeline = ['new', 'qualified', 'proposal', 'negotiation', 'won'].map(stage => ({ stage, count: [...dataset.leads, ...dataset.deals].filter(x => x.status.toLowerCase() === stage).length }));
+  const activities = [...dataset.activity, ...dataset.notifications].sort((a,b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).slice(0, 5);
+  const tasks = [...dataset.tasks].sort((a,b) => (a.dueAt ?? '9999').localeCompare(b.dueAt ?? '')).slice(0, 5);
+  const totalPipeline = dataset.deals.filter(x => !['won','lost'].includes(x.status.toLowerCase())).reduce((sum, x) => sum + Number(x.attributes?.value ?? x.attributes?.amount ?? 0), 0);
 
-        <div className="nav-section-label">WORKSPACE</div>
-        <nav className="main-nav" aria-label="Main navigation">
-          {navigation.map(({ label, icon: Icon }) => (
-            <button key={label} className={`nav-item ${activeNav === label ? 'active' : ''}`} onClick={() => { setActiveNav(label); setSidebarOpen(false); }}>
-              <Icon size={18} strokeWidth={1.8} /><span>{label}</span>
-              {label === 'My Tasks' && <span className="nav-count">4</span>}
-            </button>
-          ))}
-        </nav>
+  async function signOut() { try { await apiRequest('/auth/logout', { method: 'POST' }, false); } catch {} clearAccessToken(); router.push('/login'); }
+  function createResource(resource: string) { setShowCreate(false); router.push(`/workspace/${resource}`); }
 
-        <div className="nav-section-label section-spaced">MANAGE</div>
-        <nav className="main-nav" aria-label="Management navigation">
-          <button className="nav-item" onClick={() => setActiveNav('Analytics')}><Activity size={18} /><span>Analytics</span></button>
-          <button className="nav-item" onClick={() => setActiveNav('Settings')}><Settings2 size={18} /><span>Settings</span></button>
-        </nav>
-
-        <div className="sidebar-bottom">
-          <div className="plan-card">
-            <div className="plan-icon"><Sparkles size={16} /></div>
-            <strong>Make work flow.</strong>
-            <p>Bring your clients, projects and team together.</p>
-            <button onClick={() => setActiveNav('Explore plans')}>Explore Workroom <span>↗</span></button>
-          </div>
-          <button className="profile-row">
-            <div className="profile-avatar">AM</div>
-            <span><strong>Alex Morgan</strong><small>Agency Owner</small></span>
-            <ChevronDown size={15} />
-          </button>
-        </div>
-      </aside>
-
-      <main className="main-area">
-        <header className="topbar">
-          <div className="topbar-left">
-            <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><Menu size={20} /></button>
-            <div className="breadcrumb"><span>Workspace</span><span className="breadcrumb-slash">/</span><strong>{activeNav}</strong></div>
-          </div>
-          <div className="topbar-actions">
-            <button className="search-trigger"><Search size={16} /><span>Search anything...</span><kbd><Command size={11} /> K</kbd></button>
-            <button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><i /></button>
-            <button className="icon-button help-button" aria-label="Help"><CircleHelp size={18} /></button>
-            <div className="topbar-divider" />
-            <div className="topbar-avatar">AM</div>
-          </div>
-        </header>
-
-        <div className="page-content">
-          <section className="welcome-row">
-            <div>
-              <div className="eyebrow"><span className="eyebrow-dot" /> MONDAY, DECEMBER 14, 2026</div>
-              <h1>Good morning, Alex <span className="wave">✳</span></h1>
-              <p>Here&apos;s what&apos;s happening across your agency today.</p>
-            </div>
-            <button className="primary-button"><Plus size={17} /> Create new</button>
-          </section>
-
-          <section className="metrics-grid" aria-label="Business metrics">
-            <MetricCard title="Active clients" value="48" change="+12.8%" positive />
-            <MetricCard title="Open opportunities" value="23" change="+8.2%" positive />
-            <MetricCard title="Active projects" value="12" change="+2.4%" positive />
-            <MetricCard title="Overdue tasks" value="08" change="-3.1%" positive />
-          </section>
-
-          <section className="content-grid">
-            <article className="panel pipeline-panel">
-              <div className="panel-heading">
-                <div><h2>Revenue pipeline</h2><p>Track your sales performance</p></div>
-                <button className="select-button">This month <ChevronDown size={14} /></button>
-              </div>
-              <div className="revenue-summary"><strong>$284,500</strong><span className="trend-pill"><ArrowUpRight size={14} /> 18.6%</span></div>
-              <span className="muted-caption">Weighted pipeline value</span>
-              <div className="chart-wrap">
-                <div className="chart-y-labels"><span>$300k</span><span>$200k</span><span>$100k</span><span>$0</span></div>
-                <div className="chart-main">
-                  <div className="chart-grid-lines"><i /><i /><i /><i /></div>
-                  <svg className="revenue-chart" viewBox="0 0 620 180" preserveAspectRatio="none" role="img" aria-label="Illustrative upward revenue trend">
-                    <defs><linearGradient id="chartFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#5478ed" stopOpacity=".2" /><stop offset="100%" stopColor="#5478ed" stopOpacity="0" /></linearGradient></defs>
-                    <path d="M0 145 C40 130 50 138 85 112 S145 125 180 98 S235 110 270 76 S325 92 360 65 S415 82 450 52 S515 64 550 28 S590 38 620 12 L620 180 L0 180 Z" fill="url(#chartFill)" />
-                    <path d="M0 145 C40 130 50 138 85 112 S145 125 180 98 S235 110 270 76 S325 92 360 65 S415 82 450 52 S515 64 550 28 S590 38 620 12" fill="none" stroke="#5478ed" strokeWidth="3" vectorEffect="non-scaling-stroke" />
-                  </svg>
-                  <div className="chart-x-labels"><span>Dec 01</span><span>Dec 05</span><span>Dec 10</span><span>Dec 15</span><span>Dec 20</span><span>Dec 25</span><span>Dec 30</span></div>
-                </div>
-              </div>
-              <div className="pipeline-legend"><span><i className="legend-blue" /> Qualified</span><span><i className="legend-purple" /> Proposal</span><span><i className="legend-gray" /> Negotiation</span></div>
-            </article>
-
-            <article className="panel ai-panel">
-              <div className="ai-heading"><div className="ai-icon"><Sparkles size={17} /></div><div><h2>Workroom intelligence</h2><p>Your AI business briefing</p></div><span className="ai-live">AI</span></div>
-              <div className="ai-featured">
-                <span className="insight-label">OPPORTUNITY SPOTTED</span>
-                <h3>3 deals need your attention</h3>
-                <p>Three opportunities have had no activity in the last 7 days. A timely follow-up could help keep them moving.</p>
-                <button onClick={() => setActiveNav('Sales')}>Review opportunities <span>→</span></button>
-              </div>
-              <div className="ai-divider" />
-              <div className="ai-small-insight"><span className="insight-check">✓</span><p><strong>Project health looks good</strong><br />9 of 12 active projects are on track.</p></div>
-              <div className="ai-small-insight"><span className="insight-sparkle"><Sparkles size={14} /></span><p><strong>Suggested next step</strong><br />Review the Acme Digital proposal before Friday.</p></div>
-              <button className="ask-ai-button"><Sparkles size={15} /> Ask Workroom AI <span>↗</span></button>
-            </article>
-          </section>
-
-          <section className="bottom-grid">
-            <article className="panel activity-panel">
-              <div className="panel-heading"><div><h2>Recent activity</h2><p>Latest updates across your workspace</p></div><button className="text-button">View all <span>→</span></button></div>
-              <div className="activity-list">
-                {activities.map((activity) => <div className="activity-item" key={activity.title}><span className={`activity-marker ${activity.tone}`} /><div className="activity-copy"><strong>{activity.title}</strong><span>{activity.detail}</span></div><time>{activity.time}</time></div>)}
-              </div>
-            </article>
-            <article className="panel tasks-panel">
-              <div className="panel-heading"><div><h2>Today&apos;s priorities</h2><p>Your focus for today</p></div><button className="more-button">•••</button></div>
-              <div className="priority-list">
-                <label className="priority-item"><input type="checkbox" /><span className="priority-check" /><span className="priority-copy"><strong>Review project proposal</strong><small>Acme Digital · Due 11:00 AM</small></span><i className="priority-high">High</i></label>
-                <label className="priority-item"><input type="checkbox" /><span className="priority-check" /><span className="priority-copy"><strong>Prepare sprint planning</strong><small>Nova Studio · Due 2:00 PM</small></span><i className="priority-medium">Medium</i></label>
-                <label className="priority-item"><input type="checkbox" /><span className="priority-check" /><span className="priority-copy"><strong>Follow up with Bright Labs</strong><small>Sales · Due 4:30 PM</small></span><i className="priority-high">High</i></label>
-              </div>
-              <button className="all-tasks-button" onClick={() => setActiveNav('My Tasks')}>Go to my tasks <span>→</span></button>
-            </article>
-          </section>
-          <footer className="page-footer"><span>© 2026 Workroom</span><span>Built for better work <span className="footer-heart">✳</span></span></footer>
-        </div>
-      </main>
-    </div>
-  );
+  return <div className="app-shell" data-theme={theme}>
+    {sidebarOpen && <button className="mobile-backdrop" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
+    <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
+      <div className="brand-row"><div className="brand-mark">W</div><div className="brand-copy"><strong>workroom</strong><small>AGENCY WORKSPACE</small></div><button className="icon-button mobile-close" aria-label="Close menu" onClick={() => setSidebarOpen(false)}><X size={18}/></button></div>
+      <button className="workspace-switcher" onClick={() => router.push('/workspace/organizations')}><div className="workspace-avatar">W</div><span><strong>My workspace</strong><small>Organization workspace</small></span><ChevronDown size={15}/></button>
+      <div className="sidebar-scroll">{sections.map(section => <div className="nav-group" key={section.label}><div className="nav-section-label">{section.label}</div><nav className="main-nav" aria-label={section.label}>{section.items.map(({label,href,icon:Icon}) => <Link key={label} href={href} className={`nav-item ${pathname === href || (href !== '/' && pathname.startsWith(href.split('?')[0])) ? 'active' : ''}`} onClick={() => setSidebarOpen(false)}><Icon size={17} strokeWidth={1.8}/><span>{label}</span>{label === 'My Tasks' && dataset.tasks.length > 0 && <span className="nav-count">{dataset.tasks.filter(t=>!['done','completed'].includes(t.status.toLowerCase())).length}</span>}</Link>)}</nav></div>)}</div>
+      <div className="sidebar-bottom"><div className="plan-card"><div className="plan-icon"><Sparkles size={16}/></div><strong>Make work flow.</strong><p>Bring clients, projects and your team together.</p><button onClick={() => router.push('/workspace/automations')}>Explore Workroom ↗</button></div><button className="profile-row" onClick={signOut}><div className="profile-avatar">ME</div><span><strong>Workspace member</strong><small>Sign out</small></span><LogOut size={15}/></button></div>
+    </aside>
+    <main className="main-area">
+      <header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><Menu size={20}/></button><div className="breadcrumb"><span>Workspace</span><span className="breadcrumb-slash">/</span><strong>{activeLabel}</strong></div></div><div className="topbar-actions"><button className="search-trigger" onClick={() => setShowSearch(v=>!v)}><Search size={16}/><span>Search anything...</span><kbd><Command size={11}/> K</kbd></button><button className="icon-button" aria-label="Toggle theme" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>{theme === 'light' ? <Moon size={18}/> : <Sun size={18}/>}</button><button className="icon-button notification-button" aria-label="Notifications" onClick={() => router.push('/workspace/notifications')}><Bell size={18}/>{dataset.notifications.length > 0 && <i/>}</button><button className="icon-button help-button" aria-label="Help" onClick={() => router.push('/workspace/ai')}><CircleHelp size={18}/></button><div className="topbar-divider"/><div className="topbar-avatar">ME</div></div></header>
+      {showSearch && <div className="global-search"><Search size={17}/><input autoFocus value={search} onChange={e=>setSearch(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){const q=search.toLowerCase();const found=[...dataset.contacts,...dataset.companies,...dataset.leads,...dataset.deals,...dataset.projects,...dataset.tasks].find(x=>x.title.toLowerCase().includes(q));if(found)router.push(`/workspace/${dataset.contacts.some(x=>x.id===found.id)?'contacts':dataset.companies.some(x=>x.id===found.id)?'companies':dataset.leads.some(x=>x.id===found.id)?'leads':dataset.deals.some(x=>x.id===found.id)?'deals':dataset.projects.some(x=>x.id===found.id)?'projects':'tasks'}`);}}} placeholder="Search records in this workspace…"/><button className="icon-button" onClick={()=>setShowSearch(false)} aria-label="Close search"><X size={17}/></button></div>}
+      <div className="page-content">
+        <section className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-dot"/> WORKSPACE OVERVIEW</div><h1>Good morning <span className="wave">✳</span></h1><p>Here’s what’s happening across your organization today.</p></div><button className="primary-button" onClick={()=>setShowCreate(true)}><Plus size={17}/> Create new</button></section>
+        {error && <div className="inline-alert" role="alert">{error} <Link href="/login">Sign in</Link></div>}
+        <section className="metrics-grid" aria-label="Business metrics">{metrics.map(({label,value,note,icon:Icon,tone})=><article className="metric-card" key={label}><div className="metric-top"><span>{label}</span><span className={`metric-icon ${tone}`}><Icon size={16}/></span></div><div className="metric-value">{loading ? '—' : value.toLocaleString()}</div><div className="metric-footnote">{note}</div></article>)}</section>
+        <section className="content-grid"><article className="panel pipeline-panel"><div className="panel-heading"><div><h2>Sales pipeline</h2><p>Live opportunity status from your workspace</p></div><Link className="text-link" href="/workspace/deals">View deals ↗</Link></div><div className="revenue-summary"><strong>{money(totalPipeline)}</strong><span className="muted-caption">Tracked opportunity value</span></div><div className="pipeline-bars">{pipeline.map((p,i)=><div className="pipeline-bar-row" key={p.stage}><span>{p.stage}</span><div className="pipeline-track"><i style={{width:`${Math.max(4, dataset.leads.length + dataset.deals.length ? p.count/(dataset.leads.length+dataset.deals.length)*100 : 0)}%`}}/></div><strong>{p.count}</strong></div>)}</div><div className="chart-note">{loading ? 'Loading sales data…' : `${dataset.deals.length} deals and ${dataset.leads.length} leads currently tracked.`}</div></article>
+          <article className="panel ai-panel"><div className="ai-heading"><div className="ai-icon"><Sparkles size={17}/></div><div><h2>Workroom intelligence</h2><p>Workspace signals and next steps</p></div><span className="ai-live">PREVIEW</span></div><div className="ai-featured"><span className="insight-label">WORKSPACE BRIEFING</span><h3>{dataset.tasks.filter(t=>!['done','completed'].includes(t.status.toLowerCase())).length ? 'Keep delivery moving' : 'Your workspace is clear'}</h3><p>{dataset.tasks.length ? `${dataset.tasks.filter(t=>!['done','completed'].includes(t.status.toLowerCase())).length} tasks remain open. Review ownership and due dates to keep client work on track.` : 'Create tasks and projects to start seeing operational signals here.'}</p></div><div className="ai-divider"/><div className="ai-small-insight"><span className="insight-check">✓</span><p><strong>{dataset.leads.length} leads</strong><br/>Review qualification and next steps.</p></div><div className="ai-small-insight"><span className="insight-sparkle"><Sparkles size={13}/></span><p><strong>{dataset.projects.filter(p=>p.status.toLowerCase()==='at risk').length} projects at risk</strong><br/>Check delivery status and blockers.</p></div><Link href="/workspace/ai" className="ask-ai-button"><Sparkles size={15}/> Open AI assistant <span>↗</span></Link></article>
+        </section>
+        <section className="bottom-grid"><article className="panel"><div className="panel-heading"><div><h2>Recent activity</h2><p>Latest workspace updates</p></div><Link className="text-link" href="/workspace/activity-events">View all</Link></div><div className="activity-list">{loading ? <p className="empty-state">Loading activity…</p> : activities.length ? activities.map((item,i)=><div className="activity-item" key={item.id}><span className={`activity-mark mark-${i%3}`}><Activity size={14}/></span><div><strong>{item.title}</strong><p>{item.description || `Status: ${item.status}`}</p></div><time>{item.createdAt ? new Date(item.createdAt).toLocaleDateString() : 'Recently'}</time></div>) : <p className="empty-state">No activity yet. Updates will appear here as your team works.</p>}</div></article>
+          <article className="panel"><div className="panel-heading"><div><h2>Upcoming tasks</h2><p>Tasks that need attention</p></div><Link className="text-link" href="/workspace/tasks">View all</Link></div><div className="task-list">{loading ? <p className="empty-state">Loading tasks…</p> : tasks.length ? tasks.map(task=><Link className="task-item" href="/workspace/tasks" key={task.id}><span className={`task-check ${['done','completed'].includes(task.status.toLowerCase())?'checked':''}`}>{['done','completed'].includes(task.status.toLowerCase())?'✓':''}</span><span className="task-copy"><strong>{task.title}</strong><small>{task.dueAt ? `Due ${new Date(task.dueAt).toLocaleDateString()}` : task.status}</small></span><span className={`resource-status status-${task.status.toLowerCase().replaceAll(' ','-')}`}>{task.status}</span></Link>) : <p className="empty-state">No tasks yet. Create a task to plan the next action.</p>}</div></article></section>
+        <footer className="page-footer">WORKROOM · YOUR BUSINESS, YOUR PEOPLE, YOUR WORK.</footer>
+      </div>
+    </main>
+    {showCreate && <div className="modal-backdrop" onClick={()=>setShowCreate(false)}><section className="create-modal" role="dialog" aria-modal="true" aria-labelledby="create-title" onClick={e=>e.stopPropagation()}><div className="modal-heading"><div><span className="insight-label">WORKSPACE</span><h2 id="create-title">Create a new record</h2></div><button className="icon-button" onClick={()=>setShowCreate(false)} aria-label="Close"><X size={18}/></button></div><div className="create-options">{createOptions.map(({resource,label,description,icon:Icon})=><button key={resource} onClick={()=>createResource(resource)}><Icon size={18}/><span><strong>{label}</strong><small>{description}</small></span></button>)}</div></section></div>}
+  </div>;
 }

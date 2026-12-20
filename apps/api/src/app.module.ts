@@ -8,6 +8,8 @@ import { RedisModule } from './redis/redis.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
 import { WorkModule } from './modules/work/work.module';
+import { AiModule } from './modules/ai/ai.module';
+import { AuditModule } from './modules/audit/audit.module';
 
 @Module({
   imports: [
@@ -22,6 +24,8 @@ import { WorkModule } from './modules/work/work.module';
     AuthModule,
     OrganizationsModule,
     WorkModule,
+    AiModule,
+    AuditModule,
     HealthModule
   ]
 })
