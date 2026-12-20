@@ -5,6 +5,7 @@ import { DataSource } from 'typeorm';
 import { apiEnvSchema } from '@workroom/validation';
 import { SystemMetadata1700000000000 } from './migrations/1700000000000-SystemMetadata';
 import { WorkroomCore1766000000000 } from './migrations/1766000000000-WorkroomCore';
+import { WorkroomExtendedResources1766100000000 } from './migrations/1766100000000-WorkroomExtendedResources';
 
 config({ path: resolve(__dirname, '../../../../.env') });
 const env = apiEnvSchema.parse(process.env);
@@ -18,6 +19,6 @@ export default new DataSource({
   database: env.DATABASE_NAME,
   ssl: env.DATABASE_SSL ? { rejectUnauthorized: true } : false,
   entities: [],
-  migrations: [SystemMetadata1700000000000, WorkroomCore1766000000000],
+  migrations: [SystemMetadata1700000000000, WorkroomCore1766000000000, WorkroomExtendedResources1766100000000],
   synchronize: false
 });

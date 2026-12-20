@@ -144,11 +144,15 @@ Never use TypeORM `synchronize: true` outside disposable experiments. This repos
 - Do not trust organization IDs supplied by the browser. Resolve them from authenticated membership context.
 - AI tools must call application services and enforce the same authorization rules as human users.
 
+## Implementation status — Phases 1–7
+
+See [`docs/product/phase-1-7-implementation-status.md`](docs/product/phase-1-7-implementation-status.md) for the delivered scope, migration instructions and known limitations. The AI assistant requires `OPENAI_API_KEY`; it is read-only and is disabled until a provider key is configured.
+
 ## Phases 2–6 scope
 
 This phase establishes the runnable monorepo, application shell, API bootstrap, infrastructure, migration pipeline, validation, health checks, Swagger, logging and tests.
 
-Phase 2 establishes the foundation. Phases 3–6 add identity and organization membership, a baseline RBAC model, tenant-scoped CRM and sales resources, project/task/milestone resources, and collaboration resources. The dashboard still contains illustrative summary metrics. A generic authenticated resource browser is available at `/workspace/:resource` for CRM, sales, delivery and collaboration records.
+Phase 2 establishes the foundation. Phases 3–6 add identity and organization membership, baseline RBAC, tenant-scoped CRM and sales resources, project/task/milestone resources, collaboration resources and audit history. The dashboard now derives its KPI and task/activity panels from the authenticated resource APIs; it no longer presents the old hardcoded sample metrics as live business data. A generic authenticated resource browser is available at `/workspace/:resource`.
 
 ## Troubleshooting on Windows
 
@@ -245,7 +249,9 @@ Invoke-RestMethod -Method Post -Uri "http://localhost:4000/api/v1/work/tasks" -H
 ```
 
 Available resource slugs:
-`contacts`, `companies`, `leads`, `deals`, `pipelines`, `sales-activities`, `projects`, `tasks`, `milestones`, `comments`, `messages`, `notifications`, `activity-events`.
+`contacts`, `companies`, `leads`, `deals`, `pipelines`, `sales-activities`, `projects`, `tasks`, `milestones`, `comments`, `messages`, `notifications`, `activity-events`, `teams`, `documents`, `support-tickets`, `automations`, `integrations`.
+
+AI assistant: `POST /api/v1/ai/assistant` with `{ "question": "..." }` (requires `OPENAI_API_KEY`). Audit history: `GET /api/v1/audit-logs`.
 
 Authentication endpoints:
 - `POST /auth/register`

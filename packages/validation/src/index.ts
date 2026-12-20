@@ -19,7 +19,10 @@ export const apiEnvSchema = z.object({
   LOG_LEVEL: z.enum(['error', 'warn', 'log', 'debug', 'verbose']).default('debug'),
   JWT_ACCESS_SECRET: z.string().min(32).default('local-development-access-secret-change-me-32'),
   JWT_ACCESS_TTL: z.string().default('15m'),
-  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30)
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
+  OPENAI_API_KEY: z.string().optional().default(''),
+  AI_MODEL: z.string().default('gpt-4o-mini'),
+  AI_BASE_URL: z.string().url().default('https://api.openai.com/v1')
 });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;
