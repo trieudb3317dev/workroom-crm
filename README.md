@@ -251,7 +251,7 @@ Invoke-RestMethod -Method Post -Uri "http://localhost:4000/api/v1/work/tasks" -H
 Available resource slugs:
 `contacts`, `companies`, `leads`, `deals`, `pipelines`, `sales-activities`, `projects`, `tasks`, `milestones`, `comments`, `messages`, `notifications`, `activity-events`, `teams`, `documents`, `support-tickets`, `automations`, `integrations`.
 
-AI assistant: `POST /api/v1/ai/assistant` with `{ "question": "..." }` (requires `OPENAI_API_KEY`). Audit history: `GET /api/v1/audit-logs`.
+AI assistant: `POST /api/v1/ai/assistant` with `{ "question": "..." }` (configure `AI_API_KEY`; Groq free tier is the recommended demo provider). Audit history: `GET /api/v1/audit-logs`.
 
 Authentication endpoints:
 - `POST /auth/register`
@@ -267,3 +267,8 @@ Organization endpoints:
 - `POST /organizations/invitations/accept` (authenticated; invitation email must match)
 
 See `docs/product/phase-3-6-implementation.md` for boundaries and remaining production hardening.
+
+
+## Deployment readiness
+
+See [`docs/deployment/finalization-guide.md`](docs/deployment/finalization-guide.md) for Redis configuration, entity registry, free AI provider setup, local verification and production hardening checklist. Entity metadata is in place; repository conversion for legacy parameterized SQL service methods remains follow-up work.
