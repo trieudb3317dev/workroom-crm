@@ -5,11 +5,13 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { AppLogger } from './common/logger/app-logger.service';
+import { ApiExceptionFilter } from './common/logger/api-exception.filter';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
   const logger = app.get(AppLogger);
   app.useLogger(logger);
+  app.useGlobalFilters(new ApiExceptionFilter(logger));
   app.use(cookieParser());
   app.setGlobalPrefix('api/v1');
   app.enableCors({

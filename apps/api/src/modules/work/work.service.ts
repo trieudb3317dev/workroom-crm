@@ -1,129 +1,230 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { DataSource, EntityManager } from 'typeorm';
-import { RESOURCE_TABLES, WorkResource, WORK_RESOURCES } from './work.resources';
+import { InjectRepository } from '@nestjs/typeorm';
+import { FindOptionsWhere, IsNull, Repository } from 'typeorm';
+import {
+  ActivityEventsEntity,
+  AutomationsEntity,
+  CommentsEntity,
+  CompaniesEntity,
+  ContactsEntity,
+  DealsEntity,
+  DocumentsEntity,
+  IntegrationsEntity,
+  LeadsEntity,
+  MessagesEntity,
+  MilestonesEntity,
+  NotificationsEntity,
+  PipelinesEntity,
+  ProjectsEntity,
+  SalesActivitiesEntity,
+  SupportTicketsEntity,
+  TasksEntity,
+  TeamsEntity,
+  AuditLogEntity
+} from '../../database/entities';
 import { AuthenticatedUser } from '../auth/auth.types';
+import { WORK_RESOURCES, WorkResource } from './work.resources';
+
+type WorkRecord = {
+  id: string;
+  organizationId: string;
+  title: string;
+  description: string | null;
+  status: string;
+  parentId: string | null;
+  assigneeId: string | null;
+  dueAt: Date | null;
+  attributes: Record<string, unknown>;
+  createdBy: string;
+  createdAt: Date;
+  updatedAt: Date;
+  archivedAt: Date | null;
+};
 
 const WRITE_ROLES = new Set(['owner', 'admin', 'manager', 'member']);
 
 @Injectable()
 export class WorkService {
-  constructor(private readonly db: DataSource) {}
+  private readonly repositories: Record<WorkResource, Repository<WorkRecord>>;
 
-  private table(resource: string) {
+  constructor(
+    @InjectRepository(ContactsEntity) contacts: Repository<ContactsEntity>,
+    @InjectRepository(CompaniesEntity) companies: Repository<CompaniesEntity>,
+    @InjectRepository(LeadsEntity) leads: Repository<LeadsEntity>,
+    @InjectRepository(DealsEntity) deals: Repository<DealsEntity>,
+    @InjectRepository(PipelinesEntity) pipelines: Repository<PipelinesEntity>,
+    @InjectRepository(SalesActivitiesEntity) salesActivities: Repository<SalesActivitiesEntity>,
+    @InjectRepository(ProjectsEntity) projects: Repository<ProjectsEntity>,
+    @InjectRepository(TasksEntity) tasks: Repository<TasksEntity>,
+    @InjectRepository(MilestonesEntity) milestones: Repository<MilestonesEntity>,
+    @InjectRepository(CommentsEntity) comments: Repository<CommentsEntity>,
+    @InjectRepository(MessagesEntity) messages: Repository<MessagesEntity>,
+    @InjectRepository(NotificationsEntity) notifications: Repository<NotificationsEntity>,
+    @InjectRepository(ActivityEventsEntity) activityEvents: Repository<ActivityEventsEntity>,
+    @InjectRepository(TeamsEntity) teams: Repository<TeamsEntity>,
+    @InjectRepository(DocumentsEntity) documents: Repository<DocumentsEntity>,
+    @InjectRepository(SupportTicketsEntity) supportTickets: Repository<SupportTicketsEntity>,
+    @InjectRepository(AutomationsEntity) automations: Repository<AutomationsEntity>,
+    @InjectRepository(IntegrationsEntity) integrations: Repository<IntegrationsEntity>
+  ) {
+    this.repositories = {
+      contacts: contacts as unknown as Repository<WorkRecord>,
+      companies: companies as unknown as Repository<WorkRecord>,
+      leads: leads as unknown as Repository<WorkRecord>,
+      deals: deals as unknown as Repository<WorkRecord>,
+      pipelines: pipelines as unknown as Repository<WorkRecord>,
+      'sales-activities': salesActivities as unknown as Repository<WorkRecord>,
+      projects: projects as unknown as Repository<WorkRecord>,
+      tasks: tasks as unknown as Repository<WorkRecord>,
+      milestones: milestones as unknown as Repository<WorkRecord>,
+      comments: comments as unknown as Repository<WorkRecord>,
+      messages: messages as unknown as Repository<WorkRecord>,
+      notifications: notifications as unknown as Repository<WorkRecord>,
+      'activity-events': activityEvents as unknown as Repository<WorkRecord>,
+      teams: teams as unknown as Repository<WorkRecord>,
+      documents: documents as unknown as Repository<WorkRecord>,
+      'support-tickets': supportTickets as unknown as Repository<WorkRecord>,
+      automations: automations as unknown as Repository<WorkRecord>,
+      integrations: integrations as unknown as Repository<WorkRecord>
+    };
+  }
+
+  private repository(resource: string): Repository<WorkRecord> {
     if (!WORK_RESOURCES.includes(resource as WorkResource)) throw new NotFoundException('Unknown workspace resource');
-    return RESOURCE_TABLES[resource as WorkResource];
+    return this.repositories[resource as WorkResource];
   }
 
   private assertWrite(user: AuthenticatedUser) {
     if (!WRITE_ROLES.has(user.role)) throw new ForbiddenException('Your role cannot modify workspace records');
   }
 
-  private async recordAudit(manager: EntityManager, user: AuthenticatedUser, action: string, resource: string, resourceId: string, metadata: Record<string, unknown> = {}) {
-    await manager.query(
-      `INSERT INTO audit_logs(organization_id,actor_id,action,resource,resource_id,metadata) VALUES($1,$2,$3,$4,$5,$6::jsonb)`,
-      [user.organizationId, user.sub, action, resource, resourceId, JSON.stringify(metadata)]
-    );
+  private async recordAudit(
+    repository: Repository<AuditLogEntity>,
+    user: AuthenticatedUser,
+    action: string,
+    resource: string,
+    resourceId: string,
+    metadata: Record<string, unknown> = {}
+  ) {
+    await repository.save(repository.create({
+      organizationId: user.organizationId,
+      actorId: user.sub,
+      action,
+      resource,
+      resourceId,
+      metadata
+    }));
   }
 
-  async list(resource: string, user: AuthenticatedUser, query: { search?: string; status?: string; limit?: number; offset?: number }) {
-    const table = this.table(resource);
-    const limit = Math.min(Math.max(Number(query.limit ?? 50), 1), 100);
-    const offset = Math.max(Number(query.offset ?? 0), 0);
-    const params: any[] = [user.organizationId];
-    let where = 'organization_id=$1 AND archived_at IS NULL';
-    if (query.status) {
-      params.push(query.status);
-      where += ` AND status=$${params.length}`;
+  async list(
+    resource: string,
+    user: AuthenticatedUser,
+    query: { search?: string; status?: string; limit?: number; offset?: number }
+  ) {
+    const repository = this.repository(resource);
+    const limit = Math.min(Math.max(Number(query.limit ?? 50) || 50, 1), 100);
+    const offset = Math.max(Number(query.offset ?? 0) || 0, 0);
+    const qb = repository.createQueryBuilder('record')
+      .where('record.organizationId = :organizationId', { organizationId: user.organizationId })
+      .andWhere('record.archivedAt IS NULL')
+      .orderBy('record.createdAt', 'DESC')
+      .take(limit)
+      .skip(offset);
+
+    if (query.status) qb.andWhere('record.status = :status', { status: query.status });
+    if (query.search?.trim()) {
+      qb.andWhere('(record.title ILIKE :search OR record.description ILIKE :search)', {
+        search: `%${query.search.trim()}%`
+      });
     }
-    if (query.search) {
-      params.push(`%${query.search}%`);
-      where += ` AND (title ILIKE $${params.length} OR description ILIKE $${params.length})`;
-    }
-    params.push(limit, offset);
-    return this.db.query(
-      `SELECT id,title,description,status,parent_id AS "parentId",assignee_id AS "assigneeId",
-              due_at AS "dueAt",attributes,created_by AS "createdBy",created_at AS "createdAt",updated_at AS "updatedAt"
-       FROM ${table} WHERE ${where} ORDER BY created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
-      params
-    );
+    return qb.getMany();
   }
 
   async get(resource: string, id: string, user: AuthenticatedUser) {
-    const table = this.table(resource);
-    const rows = await this.db.query(
-      `SELECT id,title,description,status,parent_id AS "parentId",assignee_id AS "assigneeId",
-              due_at AS "dueAt",attributes,created_by AS "createdBy",created_at AS "createdAt",updated_at AS "updatedAt"
-       FROM ${table} WHERE id=$1 AND organization_id=$2 AND archived_at IS NULL`,
-      [id, user.organizationId]
-    );
-    if (!rows[0]) throw new NotFoundException('Record not found');
-    return rows[0];
+    const record = await this.repository(resource).findOne({
+      where: { id, organizationId: user.organizationId, archivedAt: IsNull() } as FindOptionsWhere<WorkRecord>
+    });
+    if (!record) throw new NotFoundException('Record not found');
+    return record;
   }
 
-  async create(resource: string, user: AuthenticatedUser, body: any) {
+  async create(resource: string, user: AuthenticatedUser, body: Record<string, unknown>) {
     this.assertWrite(user);
-    const table = this.table(resource);
-    if (!body?.title || typeof body.title !== 'string' || !body.title.trim()) {
+    if (typeof body?.title !== 'string' || !body.title.trim()) {
       throw new BadRequestException('title is required');
     }
-    return this.db.transaction(async (manager) => {
-      const rows = await manager.query(
-        `INSERT INTO ${table}
-         (organization_id,title,description,status,parent_id,assignee_id,due_at,attributes,created_by)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)
-         RETURNING id,title,description,status,parent_id AS "parentId",assignee_id AS "assigneeId",
-                   due_at AS "dueAt",attributes,created_at AS "createdAt"`,
-        [user.organizationId, body.title.trim(), body.description ?? null, body.status ?? 'open',
-          body.parentId ?? null, body.assigneeId ?? null, body.dueAt ?? null,
-          JSON.stringify(body.attributes ?? {}), user.sub]
+    const repository = this.repository(resource);
+    return repository.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(repository.target) as Repository<WorkRecord>;
+      const record = await repo.save(repo.create({
+        organizationId: user.organizationId,
+        title: (body.title as string).trim(),
+        description: typeof body.description === 'string' ? body.description : null,
+        status: typeof body.status === 'string' ? body.status : 'open',
+        parentId: typeof body.parentId === 'string' ? body.parentId : null,
+        assigneeId: typeof body.assigneeId === 'string' ? body.assigneeId : null,
+        dueAt: body.dueAt ? new Date(String(body.dueAt)) : null,
+        attributes: body.attributes && typeof body.attributes === 'object' ? body.attributes as Record<string, unknown> : {},
+        createdBy: user.sub
+      }));
+      await this.recordAudit(
+        manager.getRepository(AuditLogEntity),
+        user,
+        'created',
+        resource,
+        record.id,
+        { title: record.title }
       );
-      await this.recordAudit(manager, user, 'created', resource, rows[0].id, { title: rows[0].title });
-      return rows[0];
+      return record;
     });
   }
 
-  async update(resource: string, id: string, user: AuthenticatedUser, body: any) {
+  async update(resource: string, id: string, user: AuthenticatedUser, body: Record<string, unknown>) {
     this.assertWrite(user);
-    const table = this.table(resource);
-    const allowed = ['title', 'description', 'status', 'parentId', 'assigneeId', 'dueAt', 'attributes'];
-    const fields = Object.keys(body ?? {}).filter((key) => allowed.includes(key));
+    const allowed = ['title', 'description', 'status', 'parentId', 'assigneeId', 'dueAt', 'attributes'] as const;
+    const fields = Object.keys(body ?? {}).filter((key) => (allowed as readonly string[]).includes(key));
     if (!fields.length) throw new BadRequestException('No editable fields supplied');
-    const columnMap: Record<string, string> = {
-      title: 'title', description: 'description', status: 'status', parentId: 'parent_id',
-      assigneeId: 'assignee_id', dueAt: 'due_at', attributes: 'attributes'
-    };
-    const values: any[] = [];
-    const assignments = fields.map((field) => {
-      values.push(field === 'attributes' ? JSON.stringify(body[field]) : body[field]);
-      const placeholder = `$${values.length}`;
-      return `${columnMap[field]}=${field === 'attributes' ? `${placeholder}::jsonb` : placeholder}`;
-    });
-    values.push(id, user.organizationId);
-    return this.db.transaction(async (manager) => {
-      const rows = await manager.query(
-        `UPDATE ${table} SET ${assignments.join(',')},updated_at=now()
-         WHERE id=$${values.length - 1} AND organization_id=$${values.length} AND archived_at IS NULL
-         RETURNING id,title,description,status,parent_id AS "parentId",assignee_id AS "assigneeId",
-                   due_at AS "dueAt",attributes,updated_at AS "updatedAt"`,
-        values
-      );
-      if (!rows[0]) throw new NotFoundException('Record not found');
-      await this.recordAudit(manager, user, 'updated', resource, id, { fields });
-      return rows[0];
+
+    const repository = this.repository(resource);
+    return repository.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(repository.target) as Repository<WorkRecord>;
+      const record = await repo.findOne({
+        where: { id, organizationId: user.organizationId, archivedAt: IsNull() } as FindOptionsWhere<WorkRecord>
+      });
+      if (!record) throw new NotFoundException('Record not found');
+
+      for (const field of fields) {
+        const value = body[field];
+        if (field === 'dueAt') record.dueAt = value ? new Date(String(value)) : null;
+        else if (field === 'title') {
+          if (typeof value !== 'string' || !value.trim()) throw new BadRequestException('title cannot be empty');
+          record.title = value.trim();
+        } else if (field === 'attributes') {
+          if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException('attributes must be an object');
+          record.attributes = value as Record<string, unknown>;
+        } else if (field === 'description') record.description = value == null ? null : String(value);
+        else if (field === 'status') record.status = String(value);
+        else if (field === 'parentId') record.parentId = value == null ? null : String(value);
+        else if (field === 'assigneeId') record.assigneeId = value == null ? null : String(value);
+      }
+      const updated = await repo.save(record);
+      await this.recordAudit(manager.getRepository(AuditLogEntity), user, 'updated', resource, id, { fields });
+      return updated;
     });
   }
 
   async archive(resource: string, id: string, user: AuthenticatedUser) {
     this.assertWrite(user);
-    const table = this.table(resource);
-    return this.db.transaction(async (manager) => {
-      const rows = await manager.query(
-        `UPDATE ${table} SET archived_at=now(),updated_at=now()
-         WHERE id=$1 AND organization_id=$2 AND archived_at IS NULL RETURNING id`,
-        [id, user.organizationId]
-      );
-      if (!rows[0]) throw new NotFoundException('Record not found');
-      await this.recordAudit(manager, user, 'archived', resource, id);
+    const repository = this.repository(resource);
+    return repository.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(repository.target) as Repository<WorkRecord>;
+      const record = await repo.findOne({
+        where: { id, organizationId: user.organizationId, archivedAt: IsNull() } as FindOptionsWhere<WorkRecord>
+      });
+      if (!record) throw new NotFoundException('Record not found');
+      record.archivedAt = new Date();
+      await repo.save(record);
+      await this.recordAudit(manager.getRepository(AuditLogEntity), user, 'archived', resource, id);
       return { id, archived: true };
     });
   }
