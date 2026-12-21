@@ -1,15 +1,21 @@
-import { Body, Controller, Get, Param, Post, UseGuards, ForbiddenException } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Param, Post, UseGuards, ConflictException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { DataSource } from 'typeorm';
+import { InjectRepository } from '@nestjs/typeorm';
 import { randomBytes, createHash } from 'node:crypto';
 import { IsEmail, IsIn, IsString, MinLength } from 'class-validator';
+import { IsNull, MoreThan, Repository } from 'typeorm';
+import {
+  OrganizationInvitationEntity,
+  OrganizationMembershipEntity,
+  UserEntity
+} from '../../database/entities';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AuthenticatedUser } from '../auth/auth.types';
 
 class InviteMemberDto {
   @IsEmail() email!: string;
-  @IsIn(['admin','manager','member','guest']) role!: 'admin'|'manager'|'member'|'guest';
+  @IsIn(['admin', 'manager', 'member', 'guest']) role!: 'admin' | 'manager' | 'member' | 'guest';
 }
 
 class AcceptInvitationDto {
@@ -21,40 +27,74 @@ class AcceptInvitationDto {
 @UseGuards(JwtAuthGuard)
 @Controller('organizations')
 export class OrganizationsController {
-  constructor(private readonly db: DataSource) {}
+  constructor(
+    @InjectRepository(OrganizationMembershipEntity) private readonly memberships: Repository<OrganizationMembershipEntity>,
+    @InjectRepository(OrganizationInvitationEntity) private readonly invitations: Repository<OrganizationInvitationEntity>,
+    @InjectRepository(UserEntity) private readonly users: Repository<UserEntity>
+  ) {}
 
   @Get(':organizationId/members')
   async members(@Param('organizationId') organizationId: string, @CurrentUser() user: AuthenticatedUser) {
     if (organizationId !== user.organizationId) throw new ForbiddenException('Organization context mismatch');
-    return this.db.query(
-      `SELECT u.id,u.email,u.full_name AS "fullName",m.role,m.status,m.created_at AS "joinedAt"
-       FROM organization_memberships m JOIN users u ON u.id=m.user_id
-       WHERE m.organization_id=$1 AND m.status='active' ORDER BY m.created_at`,
-      [user.organizationId]
-    );
+
+    const memberships = await this.memberships.find({
+      where: { organizationId, status: 'active' },
+      order: { createdAt: 'ASC' }
+    });
+    if (memberships.length === 0) return [];
+
+    const users = await this.users.findBy(memberships.map((membership) => ({ id: membership.userId })));
+    const usersById = new Map(users.map((item) => [item.id, item]));
+    return memberships.flatMap((membership) => {
+      const member = usersById.get(membership.userId);
+      return member ? [{
+        id: member.id,
+        email: member.email,
+        fullName: member.fullName,
+        role: membership.role,
+        status: membership.status,
+        joinedAt: membership.createdAt
+      }] : [];
+    });
   }
 
   @Post('invitations/accept')
   async acceptInvitation(@CurrentUser() user: AuthenticatedUser, @Body() dto: AcceptInvitationDto) {
     const tokenHash = createHash('sha256').update(dto.token).digest('hex');
-    return this.db.transaction(async (manager) => {
-      const invitations = await manager.query(
-        `SELECT id,organization_id,email,role FROM organization_invitations
-         WHERE token_hash=$1 AND accepted_at IS NULL AND expires_at>now() FOR UPDATE`,
-        [tokenHash]
-      );
-      const invitation = invitations[0];
+    return this.invitations.manager.transaction(async (manager) => {
+      const invitationRepo = manager.getRepository(OrganizationInvitationEntity);
+      const membershipRepo = manager.getRepository(OrganizationMembershipEntity);
+      const invitation = await invitationRepo.findOne({
+        where: {
+          tokenHash,
+          acceptedAt: IsNull(),
+          expiresAt: MoreThan(new Date())
+        },
+        lock: { mode: 'pessimistic_write' }
+      });
       if (!invitation || invitation.email.toLowerCase() !== user.email.toLowerCase()) {
         throw new ForbiddenException('Invitation is invalid, expired, or belongs to another email');
       }
-      await manager.query(
-        `INSERT INTO organization_memberships(organization_id,user_id,role,status)
-         VALUES($1,$2,$3,'active')
-         ON CONFLICT (organization_id,user_id) DO UPDATE SET role=EXCLUDED.role,status='active'`,
-        [invitation.organization_id,user.sub,invitation.role]
-      );
-      await manager.query('UPDATE organization_invitations SET accepted_at=now() WHERE id=$1', [invitation.id]);
-      return { accepted: true, organizationId: invitation.organization_id, role: invitation.role };
+
+      let membership = await membershipRepo.findOneBy({
+        organizationId: invitation.organizationId,
+        userId: user.sub
+      });
+      if (membership) {
+        membership.role = invitation.role;
+        membership.status = 'active';
+      } else {
+        membership = membershipRepo.create({
+          organizationId: invitation.organizationId,
+          userId: user.sub,
+          role: invitation.role,
+          status: 'active'
+        });
+      }
+      await membershipRepo.save(membership);
+      invitation.acceptedAt = new Date();
+      await invitationRepo.save(invitation);
+      return { accepted: true, organizationId: invitation.organizationId, role: invitation.role };
     });
   }
 
@@ -65,16 +105,31 @@ export class OrganizationsController {
     @Body() dto: InviteMemberDto
   ) {
     if (organizationId !== user.organizationId) throw new ForbiddenException('Organization context mismatch');
-    if (!['owner','admin'].includes(user.role)) throw new ForbiddenException('Only owners and admins can invite members');
+    if (!['owner', 'admin'].includes(user.role)) throw new ForbiddenException('Only owners and admins can invite members');
+
+    const email = dto.email.toLowerCase().trim();
+    const existing = await this.invitations.findOne({
+      where: { organizationId, email, acceptedAt: IsNull(), expiresAt: MoreThan(new Date()) }
+    });
+    if (existing) throw new ConflictException('An active invitation already exists for this email');
+
     const token = randomBytes(32).toString('hex');
-    const hash = createHash('sha256').update(token).digest('hex');
-    const rows = await this.db.query(
-      `INSERT INTO organization_invitations(organization_id,email,role,token_hash,invited_by,expires_at)
-       VALUES($1,$2,$3,$4,$5,now()+interval '7 days')
-       RETURNING id,email,role,expires_at AS "expiresAt"`,
-      [organizationId,dto.email.toLowerCase(),dto.role,hash,user.sub]
-    );
-    // Token is returned for local development. A production email delivery flow must be connected before public launch.
-    return { ...rows[0], invitationToken: token };
+    const invitation = await this.invitations.save(this.invitations.create({
+      organizationId,
+      email,
+      role: dto.role,
+      tokenHash: createHash('sha256').update(token).digest('hex'),
+      invitedBy: user.sub,
+      expiresAt: new Date(Date.now() + 7 * 86400000)
+    }));
+
+    // Development only: connect an email provider before exposing invitation tokens publicly.
+    return {
+      id: invitation.id,
+      email: invitation.email,
+      role: invitation.role,
+      expiresAt: invitation.expiresAt,
+      invitationToken: token
+    };
   }
 }

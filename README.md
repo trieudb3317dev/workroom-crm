@@ -272,3 +272,38 @@ See `docs/product/phase-3-6-implementation.md` for boundaries and remaining prod
 ## Deployment readiness
 
 See [`docs/deployment/finalization-guide.md`](docs/deployment/finalization-guide.md) for Redis configuration, entity registry, free AI provider setup, local verification and production hardening checklist. Entity metadata is in place; repository conversion for legacy parameterized SQL service methods remains follow-up work.
+
+
+## ORM repository migration and API error diagnostics
+
+The API feature modules use injected TypeORM repositories (`@InjectRepository`) and
+TypeORM QueryBuilder. Direct `DataSource.query()` / `EntityManager.query()` calls have
+been removed from Auth, Organizations, Work, Audit, AI and Health feature services.
+Database migrations remain SQL-based by design because migrations define the schema.
+
+The API now installs a global `ApiExceptionFilter`. It returns a consistent HTTP error
+payload and logs exception name, message, stack, HTTP status, method and path. The
+custom logger serializes `Error` objects without losing their non-enumerable `message`
+and `stack` properties.
+
+After updating the source:
+
+```powershell
+pnpm --filter @workroom/validation build
+pnpm --filter @workroom/api typecheck
+pnpm --filter @workroom/api build
+pnpm --filter @workroom/web typecheck
+pnpm dev
+```
+
+Verify health and API behavior:
+
+```powershell
+Invoke-RestMethod http://localhost:4000/api/v1/health
+Invoke-RestMethod http://localhost:4000/docs
+```
+
+For a successful login, expect HTTP 201 and an `accessToken` plus user/organization
+payload. The refresh token is intentionally stored in an HttpOnly cookie and is not
+returned in JSON. For failed requests, inspect the API terminal's
+`ApiExceptionFilter` log entry; it includes the underlying exception and stack trace.
